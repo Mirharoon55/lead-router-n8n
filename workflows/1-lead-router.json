@@ -1,0 +1,461 @@
+{
+  "id": "leadRouter000001",
+  "name": "Lead router",
+  "nodes": [
+    {
+      "id": "lead-form",
+      "name": "Lead form",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "b1f0c0de-0000-4000-8000-000000000001",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "leadFormKey00001",
+          "name": "Lead form key"
+        }
+      }
+    },
+    {
+      "id": "check-and-score",
+      "name": "Check and score",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "// Change the rules here. Every point has its reason next to it.\nconst FREE_MAIL = ['gmail.com', 'outlook.com', 'hotmail.com', 'yahoo.com', 'icloud.com'];\nconst THROWAWAY = ['mailinator.com', 'guerrillamail.com', '10minutemail.com', 'yopmail.com'];\nconst HOT_FROM = 60;\n\nconst form = $json.body ?? {};\nconst text = value => String(value ?? '').trim();\n\nconst email = text(form.email).toLowerCase();\nconst name = text(form.name).slice(0, 100);\nconst message = text(form.message).slice(0, 2000);\nconst budget = Math.max(0, Number(form.budget) || 0);\nconst domain = email.split('@')[1] ?? '';\n\nif (!/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return { json: { decision: 'invalid', reason: 'email' } };\nif (!name) return { json: { decision: 'invalid', reason: 'name' } };\n\nconst links = (message.match(/https?:\\/\\//gi) ?? []).length;\nif (text(form.website_url)) return { json: { decision: 'junk', reason: 'hidden field was filled in' } };\nif (THROWAWAY.includes(domain)) return { json: { decision: 'junk', reason: 'throwaway mail address' } };\nif (links > 2) return { json: { decision: 'junk', reason: 'too many links' } };\n\nlet score = 0;\nif (budget >= 5000) score += 40;            // real money\nelse if (budget >= 1000) score += 20;\nif (!FREE_MAIL.includes(domain)) score += 20; // writes from a company address\nif (message.length >= 80) score += 20;        // took the time to explain\nif (/\\b(urgent|asap|this week|deadline)\\b/i.test(message)) score += 20;\n\nconst rating = score >= HOT_FROM ? 'hot' : 'normal';\nreturn { json: { decision: 'lead', lead: { email, name, message, budget, score, rating } } };"
+      }
+    },
+    {
+      "id": "what-is-it-",
+      "name": "What is it?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        480,
+        0
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "c-invalid",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "invalid",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "invalid"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "c-junk",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "junk",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "junk"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "combinator": "and",
+                "conditions": [
+                  {
+                    "id": "c-lead",
+                    "leftValue": "={{ $json.decision }}",
+                    "rightValue": "lead",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "lead"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "say-what-is-missing",
+      "name": "Say what is missing",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        760,
+        -200
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"invalid\", reason: $json.reason } }}",
+        "options": {
+          "responseCode": 400
+        }
+      }
+    },
+    {
+      "id": "accept-junk-quietly",
+      "name": "Accept junk quietly",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        760,
+        0
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"received\" } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "send-to-crm",
+      "name": "Send to CRM",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        760,
+        200
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "leadToCrm0000002",
+          "cachedResultName": "Send lead to CRM"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "lead": "={{ $json.lead }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "lead",
+              "displayName": "lead",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "object"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "say-thanks",
+      "name": "Say thanks",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1040,
+        100
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"received\" } }}",
+        "options": {
+          "responseCode": 200
+        }
+      }
+    },
+    {
+      "id": "save-for-later",
+      "name": "Save for later",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1040,
+        300
+      ],
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "saved_leads"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "email",
+              "condition": "eq",
+              "keyValue": "={{ $(\"Check and score\").item.json.lead.email }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "email",
+              "displayName": "email",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "lead",
+              "displayName": "lead",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "value": {
+            "email": "={{ $(\"Check and score\").item.json.lead.email }}",
+            "lead": "={{ JSON.stringify($(\"Check and score\").item.json.lead) }}"
+          }
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "say-thanks-saved",
+      "name": "Say thanks, saved",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [
+        1300,
+        300
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { status: \"received\" } }}",
+        "options": {
+          "responseCode": 202
+        }
+      }
+    },
+    {
+      "id": "warn-crm-is-down",
+      "name": "Warn: CRM is down",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [
+        1560,
+        300
+      ],
+      "parameters": {
+        "workflowId": {
+          "__rl": true,
+          "mode": "list",
+          "value": "leadTellTeam0003",
+          "cachedResultName": "Tell the team"
+        },
+        "workflowInputs": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "channel": "alerts",
+            "text": "=The CRM did not answer. The lead from {{ $(\"Check and score\").item.json.lead.email }} is saved and will be sent again by itself."
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "channel",
+              "displayName": "channel",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            },
+            {
+              "id": "text",
+              "displayName": "text",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "canBeUsedToMatch": true,
+              "type": "string"
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {
+          "waitForSubWorkflow": true
+        }
+      }
+    },
+    {
+      "id": "note",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -260
+      ],
+      "parameters": {
+        "content": "## Lead router\nChecks a lead, drops junk, sends the rest to the CRM.\n\nCRM down? The lead is saved in the table `saved_leads`. \"Send saved leads again\" delivers it later.",
+        "width": 400,
+        "height": 180
+      }
+    }
+  ],
+  "connections": {
+    "Lead form": {
+      "main": [
+        [
+          {
+            "node": "Check and score",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check and score": {
+      "main": [
+        [
+          {
+            "node": "What is it?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "What is it?": {
+      "main": [
+        [
+          {
+            "node": "Say what is missing",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Accept junk quietly",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send to CRM",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send to CRM": {
+      "main": [
+        [
+          {
+            "node": "Say thanks",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Save for later",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save for later": {
+      "main": [
+        [
+          {
+            "node": "Say thanks, saved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Say thanks, saved": {
+      "main": [
+        [
+          {
+            "node": "Warn: CRM is down",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "errorWorkflow": "leadAlert0000005"
+  },
+  "active": false
+}

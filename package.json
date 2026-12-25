@@ -1,0 +1,7 @@
+{
+  "name": "lead-router-n8n",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node test/run.mjs" },
+  "devDependencies": { "n8n": "2.50.20" }
+}
