@@ -84,3 +84,7 @@ npm test
 - If the CRM creates a contact but its answer gets lost, the lead is saved and sent again. It is then already there, so there is no double contact, but sales gets no message for that lead.
 - If two different leads come from the same mail address while the CRM is down, only the newer one is kept. When the CRM is up, a second lead from a known address changes nothing in the CRM.
 - If the chat is down, a hot lead is still in the CRM, but the message for sales is lost after three tries.
+
+## Work with me
+
+Do you want a workflow like this for your own forms, mail or CRM? I build it for you: [Haroon Shahzad on Fiverr](https://www.fiverr.com/users/haroon_shahzad_).
